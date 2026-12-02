@@ -1,3 +1,6 @@
 node_modules
 .env
 data/
+# Personal Dev-server-only features (not in the public repo)
+private/
+commands/devserver/

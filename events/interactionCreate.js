@@ -14,6 +14,10 @@ module.exports = {
 				const command = interaction.client.commands.get(interaction.commandName);
 				label = `/${interaction.commandName}`;
 				if (!command) return;
+				if (command.guildIds && !command.guildIds.includes(interaction.guildId)) {
+					if (interaction.isAutocomplete()) return interaction.respond([]);
+					return interaction.reply({ content: 'This command isn\'t available in this server.', flags: MessageFlags.Ephemeral });
+				}
 				if (interaction.isAutocomplete()) return await command.autocomplete?.(interaction);
 				return await command.execute(interaction);
 			}

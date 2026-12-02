@@ -24,8 +24,9 @@ function load() {
 	if (fs.existsSync(FILE)) {
 		try {
 			const parsed = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-			for (const key of Object.keys(data)) {
-				if (parsed[key] !== undefined) data[key] = { ...data[key], ...parsed[key] };
+			// Unknown keys are kept too, so optional modules (private/) can store their own data.
+			for (const key of Object.keys(parsed)) {
+				data[key] = data[key] && typeof data[key] === 'object' ? { ...data[key], ...parsed[key] } : parsed[key];
 			}
 		} catch (err) {
 			const backup = `${FILE}.corrupt-${Date.now()}`;
