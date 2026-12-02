@@ -1,55 +1,26 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, ChannelType } = require('discord.js');
+const guildSettings = require('../../services/guildSettings');
 const { createEmbed } = require('../../utils/embed');
-const AnonCommands = require('../../schemas/anoncommands');
 
 module.exports = {
 	data: new SlashCommandBuilder()
 		.setName('setconfessions')
-		.setDescription('Set the output channel for confessions')
-    .addChannelOption(option =>
-      option.setName('channel')
-        .setDescription('Select output channel')
-        .setRequired(true))
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+		.setDescription('Set (or turn off) the channel for anonymous confessions')
+		.addChannelOption((o) => o.setName('channel').setDescription('Leave empty to turn confessions off').addChannelTypes(ChannelType.GuildText))
+		.setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+		.setDMPermission(false),
 	async execute(interaction) {
-        const outputChannel = interaction.options.getChannel('channel');
-        await interaction.deferReply({ ephemeral: true });
-
-        try {
-          const guildId = interaction.guild.id;
-          const existingConfig = await AnonCommands.findOne({ guildId });
-
-          if (existingConfig) {
-            await AnonCommands.findOneAndDelete({ guildId });
-          }
-
-          const newAnonCommand = new AnonCommands({
-            guildId,
-            channelId: outputChannel.id,
-          });
-
-          await newAnonCommand.save();
-
-          await interaction.editReply({
-            embeds: [createEmbed({
-              title: 'Set Confessions Channel',
-              description: `${outputChannel} is now the anonymous confession channel.`,
-              color: 0x00cc66,
-              interaction,
-            })],
-          });
-        } catch (error) {
-          console.error('setconfessions failed:', error);
-          await interaction.editReply({
-            embeds: [createEmbed({
-              title: 'Could Not Set Channel',
-              description: 'There was a problem saving the confession channel configuration.',
-              color: 0xff0000,
-              fields: [{ name: 'Error', value: `${error.message ?? 'Unknown error'}`, inline: false }],
-              interaction,
-            })],
-          });
-        }
-
-  },
+		const channel = interaction.options.getChannel('channel');
+		guildSettings.get(interaction.guildId).confessionChannelId = channel?.id ?? null;
+		guildSettings.save();
+		return interaction.reply({
+			embeds: [createEmbed({
+				title: 'Confessions Channel',
+				description: channel ? `${channel} is now the anonymous confession channel.` : 'Confessions are turned off.',
+				color: 0x00cc66,
+				interaction,
+			})],
+			flags: MessageFlags.Ephemeral,
+		});
+	},
 };

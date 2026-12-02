@@ -1,26 +1,17 @@
-require('dotenv').config();
-const { Events } = require('discord.js');
-const mongoose = require('mongoose');
+const { Events, ActivityType } = require('discord.js');
+const log = require('../services/log');
+const giveaways = require('../services/giveaways');
+const reactionRoles = require('../services/reactionRoles');
 
 module.exports = {
 	name: Events.ClientReady,
 	once: true,
 	async execute(client) {
-
-		const dbString = `${process.env.DB_URL}/${process.env.DB_NAME}`;
-		mongoose.set('strictQuery', false);
-		mongoose.connection.on('error', (err) => {
-			console.error('Mongoose connection error:', err);
-		});
-
-		try {
-			await mongoose.connect(dbString);
-			console.log('Connected to database!');
-		} catch (err) {
-			console.error('Error connecting to database:', err);
-		}
-
+		console.log(`Logged in as ${client.user.tag} in ${client.guilds.cache.size} servers`);
+		client.user.setActivity("with Lc's feelings", { type: ActivityType.Playing });
+		log.init(client);
+		reactionRoles.init(client);
+		giveaways.init(client);
 		console.log('Ready!');
-	    client.user.setActivity("with Lc's feelings");
 	},
 };

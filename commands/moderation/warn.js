@@ -1,57 +1,35 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
-const { createEmbed } = require('../../utils/embed');
-const Warning = require('../../schemas/warnings');
+const mod = require('../../utils/moderation');
+const warnings = require('../../services/warnings');
 
 module.exports = {
 	data: new SlashCommandBuilder()
 		.setName('warn')
 		.setDescription('Issue a warning to a server member')
-		.addUserOption(option =>
-			option
-				.setName('user')
-				.setDescription('The member to warn')
-				.setRequired(true))
-		.addStringOption(option =>
-			option
-				.setName('reason')
-				.setDescription('Reason for the warning')
-				.setRequired(false))
+		.addUserOption((o) => o.setName('user').setDescription('The member to warn').setRequired(true))
+		.addStringOption((o) => o.setName('reason').setDescription('Reason for the warning').setMaxLength(400))
+		.addBooleanOption((o) => o.setName('dm').setDescription('DM the member about the warning (default: on)'))
 		.setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
 		.setDMPermission(false),
-
 	async execute(interaction) {
-		const targetUser = interaction.options.getUser('user');
+		const user = interaction.options.getUser('user');
 		const reason = interaction.options.getString('reason') ?? 'No reason provided';
+		const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+		const problem = mod.targetProblem(interaction, member, 'warn', user);
+		if (problem) return mod.fail(interaction, problem);
 
-		try {
-			const warning = await Warning.create({
-				guildId: interaction.guildId,
-				userId: targetUser.id,
-				moderatorId: interaction.user.id,
-				reason,
-			});
-
-			const total = await Warning.countDocuments({
-				guildId: interaction.guildId,
-				userId: targetUser.id,
-			});
-
-			const embed = createEmbed({
-				title: 'Warning Issued',
-				description: `**${targetUser.tag}** has been warned.`,
-				color: 0xff5500,
-				fields: [
-					{ name: 'Warning ID', value: warning.id, inline: false },
-					{ name: 'Reason', value: reason, inline: false },
-					{ name: 'Total Warnings', value: `${total}`, inline: true },
-				],
-				interaction,
-			});
-
-			await interaction.reply({ embeds: [embed] });
-		} catch (error) {
-			console.error('Warn command failed:', error);
-			await interaction.reply({ content: 'Unable to issue a warning right now.', ephemeral: true });
+		await interaction.deferReply();
+		const warning = warnings.add({ guildId: interaction.guildId, userId: user.id, moderatorId: interaction.user.id, reason });
+		const total = warnings.list(interaction.guildId, user.id).length;
+		const fields = [
+			{ name: 'Reason', value: reason },
+			{ name: 'Total warnings', value: `${total}`, inline: true },
+			{ name: 'Warning ID', value: `\`${warning.id}\``, inline: true },
+		];
+		if (interaction.options.getBoolean('dm') ?? true) {
+			const sent = await mod.notify(user, `⚠️ You were warned in **${interaction.guild.name}**.\n**Reason:** ${reason}\nYou now have ${total} warning${total === 1 ? '' : 's'} there.`);
+			fields.push({ name: 'DM', value: sent ? 'Sent' : "Couldn't DM (closed DMs)", inline: true });
 		}
+		return mod.done(interaction, { title: 'Warning Issued', user, color: 0xff5500, fields });
 	},
 };

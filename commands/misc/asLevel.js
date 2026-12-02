@@ -1,4 +1,4 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { createEmbed } = require('../../utils/embed');
 
 module.exports = {
@@ -19,7 +19,7 @@ module.exports = {
         color: 0xff0000,
         interaction,
       });
-      return await interaction.reply({ embeds: [errorEmbed], ephemeral: true });
+      return await interaction.reply({ embeds: [errorEmbed], flags: MessageFlags.Ephemeral });
     }
 
     const intLevel = inDamage / 2 - 5;

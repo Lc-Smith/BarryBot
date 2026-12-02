@@ -1,29 +1,66 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField, MessageFlags, ApplicationCommandOptionType } = require('discord.js');
 const { createEmbed } = require('../../utils/embed');
+
+// Built from the loaded commands, so it never goes out of date. Commands you can't use are hidden.
+const CATEGORIES = {
+	general: '📋 General',
+	dice: '🎲 Dice',
+	misc: '🐾 Animal Sim & Fun',
+	moderation: '🛡️ Moderation',
+	server: '⚙️ Server Management',
+};
+
+function canUse(command, interaction) {
+	const needed = command.data.default_member_permissions;
+	if (!needed || !interaction.inGuild()) return !needed;
+	return interaction.memberPermissions?.has(new PermissionsBitField(BigInt(needed)));
+}
+
+function describe(command) {
+	const json = command.data.toJSON();
+	const subs = (json.options || []).filter((o) => o.type === ApplicationCommandOptionType.Subcommand);
+	const line = `</${json.name}:0> ${json.description}`;
+	if (!subs.length) return line;
+	return `${line}\n-# ${subs.map((s) => s.name).join(' · ')}`;
+}
 
 module.exports = {
 	data: new SlashCommandBuilder()
 		.setName('help')
-		.setDescription('Lists all commands and describes how to use them'),
+		.setDescription('Lists the commands you can use')
+		.addBooleanOption((o) => o.setName('public').setDescription('Post it in the channel instead of only showing you')),
 	async execute(interaction) {
+		const ids = new Map();
+		const registered = await interaction.client.application.commands.fetch().catch(() => null);
+		registered?.forEach((c) => ids.set(c.name, c.id));
+		if (interaction.guild) (await interaction.guild.commands.fetch().catch(() => null))?.forEach((c) => ids.set(c.name, c.id));
 
-		const helpEmbed1 = createEmbed({
-			title: 'Main Help Page',
-			description: 'General Discord bot created by LcSmith.',
-			color: 0x9900ff,
-			fields: [
-				{ name: 'General', value: '*/help* Displays this menu. \n*/ping* Replies with Pong!. \n*/userinfo* Shows info about a server member. \n*/serverinfo* Shows details about this server.' },
-				{ name: 'Dice Rolling', value: '*/roll* Roll dice that everyone can see. \n*/dmroll* Roll dice that only you can see. \n*/abilityroll* Rolls a set of 4d6, re-rolls any 1s, and removes the lowest die.' },
-				{ name: 'Moderation', value: '[Server Admins Only] \n*/ban* Bans a mentioned user. \n*/kick* Kicks a mentioned user. \n*/mute* Timeout a member for a limited duration. \n*/unmute* Remove a timeout from a member. \n*/warn* Issue a warning to a member. \n*/warnings* View warnings for a member.' },
-				{ name: 'Animal Sim Maths', value: '*/asCalc* Calculates grind time to reach a target level. \n*/asCoins* Calculates level gain from coins. \n*/asDamage* Outputs damage for your level. \n*/asHealth* Outputs health for your level and title. \n*/asHits* Calculates hits between two experience totals. \n*/asLevel* Converts damage dealt into level.' },
-				{ name: 'Confessions', value: '*/confess* Send an anonymous message. \n*/setconfessions* [Server Admin Only] Set the output channel for confessions.' }
-			],
-			footer: {
-				text: 'LcSmith',
-				iconURL: 'https://i.imgur.com/ANiuaqS.png',
-			},
+		const groups = {};
+		for (const command of interaction.client.commands.values()) {
+			if (!canUse(command, interaction)) continue;
+			(groups[command.category] ||= []).push(command);
+		}
+		const fields = Object.entries(CATEGORIES)
+			.filter(([key]) => groups[key]?.length)
+			.map(([key, name]) => ({
+				name,
+				value: groups[key]
+					.sort((a, b) => a.data.name.localeCompare(b.data.name))
+					.map((c) => {
+						const id = ids.get(c.data.name);
+						return id ? describe(c).replace(':0>', `:${id}>`) : describe(c).replace(/^<\/([\w-]+):0>/, '`/$1`');
+					})
+					.join('\n')
+					.slice(0, 1024),
+			}));
+
+		const embed = createEmbed({
+			title: 'Barry Bot Help',
+			description: 'General Discord bot by LcSmith. Click a command to use it.\nAdmins: start with `/settings show`.',
+			fields,
+			footer: { text: 'LcSmith', iconURL: 'https://i.imgur.com/ANiuaqS.png' },
 		});
-
-		await interaction.reply({ embeds: [helpEmbed1] });
-  },
+		const isPublic = interaction.options.getBoolean('public') ?? false;
+		await interaction.reply({ embeds: [embed], flags: isPublic ? undefined : MessageFlags.Ephemeral });
+	},
 };

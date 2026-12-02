@@ -1,28 +1,43 @@
-const { Events } = require('discord.js');
+const { Events, MessageFlags } = require('discord.js');
+const rr = require('../services/reactionRoles');
+
+// Component/modal custom IDs are "<commandName>:<action>:<args...>" and are routed to
+// the command module's handleComponent(interaction, action, ...args).
+// Exception: public reaction-role panels use "rr:..." and go to services/reactionRoles.
 
 module.exports = {
 	name: Events.InteractionCreate,
 	async execute(interaction) {
-		if (interaction.isChatInputCommand()) {
+		let label;
+		try {
+			if (interaction.isChatInputCommand() || interaction.isAutocomplete()) {
+				const command = interaction.client.commands.get(interaction.commandName);
+				label = `/${interaction.commandName}`;
+				if (!command) return;
+				if (interaction.isAutocomplete()) return await command.autocomplete?.(interaction);
+				return await command.execute(interaction);
+			}
 
-            const command = interaction.client.commands.get(interaction.commandName);
+			if (interaction.isMessageComponent() && rr.isRrId(interaction.customId)) {
+				label = interaction.customId;
+				return await rr.handleInteraction(interaction);
+			}
 
-            if (!command) {
-                console.error(`No command matching ${interaction.commandName} was found.`);
-                return;
-            }
-
-            try {
-                await command.execute(interaction);
-            } catch (error) {
-                console.error(`Error executing ${interaction.commandName}`);
-                console.error(error);
-                if (interaction.replied || interaction.deferred) {
-                    await interaction.followUp({ content: 'There was an error while executing this command!', ephemeral: true });
-                } else {
-                    await interaction.reply({ content: 'There was an error while executing this command!', ephemeral: true });
-                }
-            } 
-        }
+			if (interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) {
+				const [name, action, ...args] = interaction.customId.split(':');
+				const command = interaction.client.commands.get(name);
+				label = interaction.customId;
+				if (!command?.handleComponent) return;
+				return await command.handleComponent(interaction, action, ...args);
+			}
+		} catch (error) {
+			console.error(`Error handling ${label}:`, error);
+			if (interaction.isAutocomplete()) return;
+			const reply = { content: `There was an error: ${error.message ?? 'unknown error'}`.slice(0, 2000), flags: MessageFlags.Ephemeral };
+			try {
+				if (interaction.replied || interaction.deferred) await interaction.followUp(reply);
+				else await interaction.reply(reply);
+			} catch { /* interaction expired */ }
+		}
 	},
 };

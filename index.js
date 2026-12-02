@@ -1,48 +1,69 @@
-require('dotenv').config();
-const { Client, Collection, GatewayIntentBits } = require('discord.js');
+const config = require('./config');
+const { Client, Collection, GatewayIntentBits, Partials } = require('discord.js');
 const path = require('node:path');
 const fs = require('node:fs');
+const store = require('./services/store');
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
-client.commands = new Collection();
+if (config.missing.length) {
+	console.error(`Missing required .env values: ${config.missing.join(', ')}\nCopy example.env to .env and fill it in.`);
+	process.exit(1);
+}
 
-client.on('error', console.error);
-client.on('warn', console.warn);
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
-});
-process.on('uncaughtException', (error) => {
-  console.error('Uncaught Exception:', error);
-});
+store.load();
 
-const foldersPath = path.join(__dirname, 'commands');
-const commandFolders = fs.readdirSync(foldersPath);
-
-for (const folder of commandFolders) {
-	const commandsPath = path.join(foldersPath, folder);
-	const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
-	for (const file of commandFiles) {
-		const filePath = path.join(commandsPath, file);
-		const command = require(filePath);
-		if ('data' in command && 'execute' in command) {
-			client.commands.set(command.data.name, command);
-		} else {
-			console.log(`[WARNING] The command at ${filePath} is missing a required "data" or "execute" property.`);
-		}
+// Privileged intents are only requested when they're switched on in the Developer Portal,
+// so the bot still starts (with welcome / to-do board disabled) when they're off.
+async function detectFeatures() {
+	try {
+		const res = await fetch('https://discord.com/api/v10/applications/@me', { headers: { Authorization: `Bot ${config.token}` } });
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		const flags = (await res.json()).flags ?? 0;
+		return {
+			members: Boolean(flags & ((1 << 14) | (1 << 15))), // GATEWAY_GUILD_MEMBERS(_LIMITED)
+			content: Boolean(flags & ((1 << 18) | (1 << 19))), // GATEWAY_MESSAGE_CONTENT(_LIMITED)
+		};
+	} catch (err) {
+		console.warn(`[intents] Could not read app flags (${err.message}); starting without privileged intents.`);
+		return { members: false, content: false };
 	}
 }
 
-const eventsPath = path.join(__dirname, 'events');
-const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
+(async () => {
+	const features = await detectFeatures();
+	const intents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions];
+	if (features.members) intents.push(GatewayIntentBits.GuildMembers);
+	else console.warn('[intents] Server Members intent is off: welcome messages are disabled.');
+	if (features.content) intents.push(GatewayIntentBits.MessageContent);
+	else console.warn('[intents] Message Content intent is off: the to-do board is disabled.');
+	require('./services/todo').setEnabled(features.content);
 
-for (const file of eventFiles) {
-	const filePath = path.join(eventsPath, file);
-	const event = require(filePath);
-	if (event.once) {
-		client.once(event.name, (...args) => event.execute(...args));
-	} else {
-		client.on(event.name, (...args) => event.execute(...args));
+	const client = new Client({
+		intents,
+		// Reaction events on messages sent before the bot started need partials.
+		partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
+	});
+	client.commands = new Collection();
+	client.features = features;
+
+	client.on('error', console.error);
+	client.on('warn', console.warn);
+	process.on('unhandledRejection', (reason) => console.error('Unhandled Rejection:', reason));
+	process.on('uncaughtException', (error) => console.error('Uncaught Exception:', error));
+	for (const signal of ['SIGINT', 'SIGTERM']) {
+		process.on(signal, () => {
+			store.flush();
+			client.destroy().finally(() => process.exit(0));
+		});
 	}
-}
 
-client.login(process.env.TOKEN);
+	for (const command of require('./utils/loadCommands')()) client.commands.set(command.data.name, command);
+
+	const eventsPath = path.join(__dirname, 'events');
+	for (const file of fs.readdirSync(eventsPath).filter((f) => f.endsWith('.js'))) {
+		const event = require(path.join(eventsPath, file));
+		if (event.once) client.once(event.name, (...args) => event.execute(...args));
+		else client.on(event.name, (...args) => event.execute(...args));
+	}
+
+	await client.login(config.token);
+})();

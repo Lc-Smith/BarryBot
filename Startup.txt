@@ -1,10 +1,13 @@
--- Start hosting the bot:
+-- Run the bot locally:
 1. Hold Left Shift and Right Click in the Source Folder
-2. Click Open Powershell
-3. Run the below commands in order:
-node deploy-commands.js
-node index.js
+2. Click Open PowerShell
+3. Run these in order:
+npm install          (first time, or after package.json changes)
+npm run deploy       (first time, and after adding/changing commands)
+npm start
 
--- Turn the bot off, one of the following methods:
-1. Hold Ctrl and press C, then close the Powershell
-2. Directly close the Powershell (this will take longer for the bot to turn offline)
+-- Turn the bot off:
+Press Ctrl+C in the PowerShell window (saves data/db.json cleanly), then close it.
+
+-- First time in a server:
+/settings show, then /settings channel and /settings role for the features you want.

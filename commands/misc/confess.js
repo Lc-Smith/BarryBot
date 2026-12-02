@@ -1,56 +1,26 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { createEmbed } = require('../../utils/embed');
-const AnonCommands = require('../../schemas/anoncommands');
+const guildSettings = require('../../services/guildSettings');
 
 module.exports = {
 	data: new SlashCommandBuilder()
 		.setName('confess')
 		.setDescription('Send a message anonymously')
-    .addStringOption(option =>
-      option.setName('message')
-        .setDescription('Input message')
-        .setRequired(true)),
+		.setDMPermission(false)
+		.addStringOption((o) => o.setName('message').setDescription('Your anonymous message').setRequired(true).setMaxLength(4000)),
 	async execute(interaction) {
-    await interaction.deferReply({ ephemeral: true });
+		const channelId = guildSettings.get(interaction.guildId).confessionChannelId;
+		if (!channelId) return interaction.reply({ content: "This server doesn't have a confession channel set up yet.", flags: MessageFlags.Ephemeral });
+		const channel = await interaction.client.channels.fetch(channelId).catch(() => null);
+		if (!channel) return interaction.reply({ content: 'The confession channel has been deleted. Ask an admin to run `/setconfessions`.', flags: MessageFlags.Ephemeral });
 
-    try {
-      const message = interaction.options.getString('message');
-      const guildId = interaction.guild.id;
-
-      const anonCommand = await AnonCommands.findOne({ guildId: guildId });
-
-      if (!anonCommand) {
-        return interaction.editReply({ content: 'This server does not have an anonymous channel set up!' });
-      }
-
-      const channel = interaction.guild.channels.cache.get(anonCommand.channelId);
-
-      if (!channel) {
-        return interaction.editReply({ content: 'The anonymous channel has been deleted!' });
-      }
-
-      const anonEmbed = createEmbed({
-        title: 'Anonymous Confession',
-        description: message,
-        color: 0x000000,
-      });
-
-      await channel.send({ embeds: [anonEmbed] });
-
-      const replyEmbed = createEmbed({
-        title: 'Confession Sent',
-        description: 'Your anonymous message has been delivered.',
-        color: 0x00cc66,
-        interaction,
-      });
-      await interaction.editReply({ embeds: [replyEmbed] });
-    } catch (error) {
-      console.error('Error executing confess command:', error);
-      if (interaction.deferred || interaction.replied) {
-        await interaction.editReply({ content: 'There was an error while executing this command!' });
-      } else {
-        await interaction.reply({ content: 'There was an error while executing this command!', ephemeral: true });
-      }
-    }
-  },
+		await channel.send({
+			embeds: [createEmbed({ title: 'Anonymous Confession', description: interaction.options.getString('message'), color: 0x000000 })],
+			allowedMentions: { parse: [] },
+		});
+		return interaction.reply({
+			embeds: [createEmbed({ title: 'Confession Sent', description: `Your anonymous message was posted in ${channel}.`, color: 0x00cc66 })],
+			flags: MessageFlags.Ephemeral,
+		});
+	},
 };
